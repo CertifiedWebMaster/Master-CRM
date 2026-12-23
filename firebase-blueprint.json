@@ -1,0 +1,365 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Authenticated user identity and active workspace pointer.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "activeTenantId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "activeTenantId", "createdAt", "updatedAt"]
+    },
+    "Tenant": {
+      "title": "Tenant Workspace",
+      "description": "Isolated company workspace with industry template, compliance settings, white-label branding, and usage counters.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "industry": {
+          "type": "string",
+          "enum": [
+            "Roofing & Solar",
+            "Insurance",
+            "Real Estate & Mortgage",
+            "Automotive",
+            "Home Improvement",
+            "Call Center",
+            "Appointment Setting",
+            "Medical & Professional",
+            "General Sales"
+          ]
+        },
+        "timezone": { "type": "string", "maxLength": 64 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "plan": { "type": "string", "enum": ["Starter", "Professional", "Enterprise"] },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "primaryColor": { "type": "string", "maxLength": 16 },
+        "sendingHoursStart": { "type": "string", "maxLength": 8 },
+        "sendingHoursEnd": { "type": "string", "maxLength": 8 },
+        "rateLimitPerMinute": { "type": "number" },
+        "smsUsageCount": { "type": "number" },
+        "callMinutesCount": { "type": "number" },
+        "aiActionsCount": { "type": "number" },
+        "demoSeeded": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "industry", "ownerUid", "plan", "status", "createdAt", "updatedAt"]
+    },
+    "TenantMember": {
+      "title": "Tenant Member",
+      "description": "RBAC membership document under a tenant workspace.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "admin", "manager", "salesperson", "setter", "read_only"]
+        },
+        "teamName": { "type": "string", "maxLength": 80 },
+        "availability": { "type": "string", "enum": ["available", "on_call", "away", "offline"] },
+        "title": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "availability", "createdAt", "updatedAt"]
+    },
+    "Contact": {
+      "title": "Contact",
+      "description": "Unified customer record keyed by E.164 normalized phone within a tenant.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "normalizedPhone": { "type": "string", "pattern": "^\\+?[0-9]{7,15}$", "maxLength": 20 },
+        "displayPhone": { "type": "string", "maxLength": 30 },
+        "email": { "type": "string", "maxLength": 200 },
+        "companyOrProperty": { "type": "string", "maxLength": 200 },
+        "location": { "type": "string", "maxLength": 120 },
+        "leadSource": { "type": "string", "maxLength": 80 },
+        "pipelineStage": { "type": "string", "maxLength": 80 },
+        "leadStatus": { "type": "string", "maxLength": 60 },
+        "assignedUid": { "type": "string", "maxLength": 128 },
+        "assignedName": { "type": "string", "maxLength": 120 },
+        "smsConsent": { "type": "boolean" },
+        "voiceConsent": { "type": "boolean" },
+        "suppressed": { "type": "boolean" },
+        "suppressionReason": { "type": "string", "maxLength": 160 },
+        "leadScore": { "type": "number" },
+        "leadTier": { "type": "string", "enum": ["Hot", "Warm", "Nurture", "Low"] },
+        "aiSummary": { "type": "string", "maxLength": 1500 },
+        "followUpDate": { "type": "string", "maxLength": 40 },
+        "dealValue": { "type": "number" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "normalizedPhone", "leadStatus", "smsConsent", "voiceConsent", "suppressed", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Single unified customer thread synchronized across all channels.",
+      "type": "object",
+      "properties": {
+        "contactId": { "type": "string", "maxLength": 128 },
+        "contactName": { "type": "string", "maxLength": 120 },
+        "normalizedPhone": { "type": "string", "maxLength": 20 },
+        "lastMessage": { "type": "string", "maxLength": 500 },
+        "lastChannel": { "type": "string", "enum": ["sms", "mms", "voice_out", "voice_in", "note", "ai", "appointment"] },
+        "lastDirection": { "type": "string", "enum": ["inbound", "outbound", "internal"] },
+        "assignedUid": { "type": "string", "maxLength": 128 },
+        "assignedName": { "type": "string", "maxLength": 120 },
+        "leadStatus": { "type": "string", "maxLength": 60 },
+        "unreadCount": { "type": "number" },
+        "lastEventId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["contactId", "contactName", "normalizedPhone", "lastMessage", "lastChannel", "unreadCount", "createdAt", "updatedAt"]
+    },
+    "TimelineEvent": {
+      "title": "Timeline Event",
+      "description": "Chronological entry inside a unified customer conversation.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "maxLength": 128 },
+        "channel": { "type": "string", "enum": ["sms", "mms", "voice_out", "voice_in", "note", "ai", "appointment", "system"] },
+        "direction": { "type": "string", "enum": ["inbound", "outbound", "internal"] },
+        "body": { "type": "string", "maxLength": 4000 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "durationSec": { "type": "number" },
+        "disposition": { "type": "string", "maxLength": 60 },
+        "classification": { "type": "string", "maxLength": 80 },
+        "mediaUrl": { "type": "string", "maxLength": 500 },
+        "recordingUrl": { "type": "string", "maxLength": 500 },
+        "transcript": { "type": "string", "maxLength": 6000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "channel", "direction", "body", "actorUid", "actorName", "createdAt"]
+    },
+    "CallAttempt": {
+      "title": "Call Attempt",
+      "description": "Individual line attempt inside single-line or three-line power dialing.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string", "maxLength": 128 },
+        "contactId": { "type": "string", "maxLength": 128 },
+        "contactName": { "type": "string", "maxLength": 120 },
+        "normalizedPhone": { "type": "string", "maxLength": 20 },
+        "lineSlot": { "type": "number" },
+        "mode": { "type": "string", "enum": ["manual", "single", "three_line"] },
+        "state": { "type": "string", "enum": ["queued", "ringing", "answered", "connected", "cancelled", "no_answer", "voicemail", "completed"] },
+        "disposition": { "type": "string", "maxLength": 60 },
+        "durationSec": { "type": "number" },
+        "agentUid": { "type": "string", "maxLength": 128 },
+        "agentName": { "type": "string", "maxLength": 120 },
+        "callerIdNumber": { "type": "string", "maxLength": 30 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "contactId", "contactName", "lineSlot", "mode", "state", "agentUid", "createdAt", "updatedAt"]
+    },
+    "Campaign": {
+      "title": "SMS/MMS Campaign",
+      "description": "Mass texting campaign definition with filters, compliance guardrails, and performance metrics.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "senderNumber": { "type": "string", "maxLength": 30 },
+        "templateBody": { "type": "string", "minLength": 1, "maxLength": 1600 },
+        "status": { "type": "string", "enum": ["draft", "scheduled", "sending", "paused", "completed"] },
+        "targetFilter": { "type": "string", "maxLength": 300 },
+        "recipientCount": { "type": "number" },
+        "sentCount": { "type": "number" },
+        "deliveredCount": { "type": "number" },
+        "replyCount": { "type": "number" },
+        "optOutCount": { "type": "number" },
+        "scheduledFor": { "type": "string", "maxLength": 40 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "senderNumber", "templateBody", "status", "recipientCount", "sentCount", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "Customer appointment synced to CRM timeline and calendar.",
+      "type": "object",
+      "properties": {
+        "contactId": { "type": "string", "maxLength": 128 },
+        "contactName": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "scheduledAt": { "type": "string", "maxLength": 40 },
+        "assignedUid": { "type": "string", "maxLength": 128 },
+        "assignedName": { "type": "string", "maxLength": 120 },
+        "location": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["scheduled", "confirmed", "completed", "cancelled", "no_show"] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["contactId", "contactName", "title", "scheduledAt", "assignedUid", "status", "createdAt", "updatedAt"]
+    },
+    "Task": {
+      "title": "Follow-Up Task",
+      "description": "Action item created manually or via disposition/automation triggers.",
+      "type": "object",
+      "properties": {
+        "contactId": { "type": "string", "maxLength": 128 },
+        "contactName": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "dueAt": { "type": "string", "maxLength": 40 },
+        "priority": { "type": "string", "enum": ["High", "Medium", "Low"] },
+        "status": { "type": "string", "enum": ["open", "completed"] },
+        "assignedUid": { "type": "string", "maxLength": 128 },
+        "source": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "priority", "status", "assignedUid", "createdAt", "updatedAt"]
+    },
+    "AutomationRule": {
+      "title": "Automation Rule",
+      "description": "Trigger-condition-action workflow definition.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "trigger": { "type": "string", "maxLength": 100 },
+        "condition": { "type": "string", "maxLength": 200 },
+        "action": { "type": "string", "maxLength": 200 },
+        "enabled": { "type": "boolean" },
+        "runCount": { "type": "number" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "trigger", "action", "enabled", "runCount", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "SuppressionRecord": {
+      "title": "Suppression Record",
+      "description": "Authoritative DNC and SMS opt-out registry keyed by normalized phone.",
+      "type": "object",
+      "properties": {
+        "normalizedPhone": { "type": "string", "maxLength": 20 },
+        "channel": { "type": "string", "enum": ["all", "sms", "voice"] },
+        "reason": { "type": "string", "maxLength": 200 },
+        "source": { "type": "string", "maxLength": 80 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["normalizedPhone", "channel", "reason", "source", "createdByUid", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "Audit Log",
+      "description": "Append-only record of administrative, role, compliance, and export actions.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "maxLength": 120 },
+        "details": { "type": "string", "maxLength": 500 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "details", "actorUid", "actorName", "createdAt"]
+    },
+    "PhoneNumberRecord": {
+      "title": "Company Phone Number",
+      "description": "Registered local caller ID or SMS campaign sending number.",
+      "type": "object",
+      "properties": {
+        "displayNumber": { "type": "string", "maxLength": 30 },
+        "normalizedNumber": { "type": "string", "maxLength": 20 },
+        "label": { "type": "string", "maxLength": 80 },
+        "provider": { "type": "string", "enum": ["Simulator", "Telnyx", "Twilio"] },
+        "smsRegistered": { "type": "boolean" },
+        "voiceEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["displayNumber", "normalizedNumber", "label", "provider", "smsRegistered", "voiceEnabled", "createdAt"]
+    },
+    "MessageTemplate": {
+      "title": "Message & Script Template",
+      "description": "Reusable categorized SMS template or outbound calling script.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "channel": { "type": "string", "enum": ["sms", "call_script", "both"] },
+        "category": { "type": "string", "maxLength": 60 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "channel", "category", "body", "createdByUid", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user identity profile and active tenant pointer."
+    },
+    "/tenants/{tenantId}": {
+      "schema": { "$ref": "#/entities/Tenant" },
+      "description": "Company workspace root document."
+    },
+    "/tenants/{tenantId}/members/{uid}": {
+      "schema": { "$ref": "#/entities/TenantMember" },
+      "description": "Tenant membership and RBAC role assignment."
+    },
+    "/tenants/{tenantId}/phoneNumbers/{numberId}": {
+      "schema": { "$ref": "#/entities/PhoneNumberRecord" },
+      "description": "Company-owned calling and SMS sender numbers."
+    },
+    "/tenants/{tenantId}/contacts/{contactId}": {
+      "schema": { "$ref": "#/entities/Contact" },
+      "description": "Unified customer and lead records isolated per tenant."
+    },
+    "/tenants/{tenantId}/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Synchronized conversation headers keyed 1:1 with contacts."
+    },
+    "/tenants/{tenantId}/conversations/{conversationId}/timeline/{eventId}": {
+      "schema": { "$ref": "#/entities/TimelineEvent" },
+      "description": "Unified chronological communication timeline entries."
+    },
+    "/tenants/{tenantId}/callAttempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/CallAttempt" },
+      "description": "Dialer line attempt records for single-line and three-line dialing."
+    },
+    "/tenants/{tenantId}/campaigns/{campaignId}": {
+      "schema": { "$ref": "#/entities/Campaign" },
+      "description": "Mass SMS/MMS campaign definitions and aggregate metrics."
+    },
+    "/tenants/{tenantId}/appointments/{appointmentId}": {
+      "schema": { "$ref": "#/entities/Appointment" },
+      "description": "Scheduled appointments synchronized with CRM timelines."
+    },
+    "/tenants/{tenantId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/Task" },
+      "description": "Follow-up tasks created manually or via workflow triggers."
+    },
+    "/tenants/{tenantId}/automations/{ruleId}": {
+      "schema": { "$ref": "#/entities/AutomationRule" },
+      "description": "Configurable trigger-condition-action workflows."
+    },
+    "/tenants/{tenantId}/suppression/{phoneKey}": {
+      "schema": { "$ref": "#/entities/SuppressionRecord" },
+      "description": "Global opt-out and DNC suppression list per tenant."
+    },
+    "/tenants/{tenantId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Administrative and compliance audit log stream."
+    },
+    "/tenants/{tenantId}/templates/{templateId}": {
+      "schema": { "$ref": "#/entities/MessageTemplate" },
+      "description": "Reusable categorized SMS and calling script templates."
+    }
+  }
+}

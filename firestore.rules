@@ -1,0 +1,636 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSuperAdmin() {
+      return isVerified() && request.auth.token.email == 'floridaroofconsultants@gmail.com';
+    }
+
+    function isTenantMember(tenantId) {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)) ||
+        isSuperAdmin()
+      );
+    }
+
+    function memberRole(tenantId) {
+      return get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role;
+    }
+
+    function isTenantManager(tenantId) {
+      return isSuperAdmin() || (
+        isTenantMember(tenantId) &&
+        memberRole(tenantId) in ['owner', 'admin', 'manager']
+      );
+    }
+
+    function isTenantAdmin(tenantId) {
+      return isSuperAdmin() || (
+        isTenantMember(tenantId) &&
+        memberRole(tenantId) in ['owner', 'admin']
+      );
+    }
+
+    function isOptStr(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'activeTenantId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoUrl', 'activeTenantId', 'tenantIds', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() <= 200
+        && isOptStr(data, 'photoUrl', 500)
+        && data.activeTenantId is string && isValidId(data.activeTenantId)
+        && (!( 'tenantIds' in data ) || (data.tenantIds is list && data.tenantIds.size() <= 10 && (data.tenantIds.size() == 0 || data.tenantIds[0] is string)))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTenant(data) {
+      return data.keys().hasAll(['name', 'industry', 'ownerUid', 'plan', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'name', 'industry', 'timezone', 'ownerUid', 'plan', 'status', 'primaryColor',
+          'sendingHoursStart', 'sendingHoursEnd', 'rateLimitPerMinute',
+          'smsUsageCount', 'callMinutesCount', 'aiActionsCount', 'demoSeeded',
+          'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.industry is string && data.industry in [
+          'Roofing & Solar', 'Insurance', 'Real Estate & Mortgage', 'Automotive',
+          'Home Improvement', 'Call Center', 'Appointment Setting',
+          'Medical & Professional', 'General Sales'
+        ]
+        && data.ownerUid is string && isValidId(data.ownerUid)
+        && data.plan is string && data.plan in ['Starter', 'Professional', 'Enterprise']
+        && data.status is string && data.status in ['active', 'suspended']
+        && isOptStr(data, 'timezone', 64)
+        && isOptStr(data, 'primaryColor', 16)
+        && isOptStr(data, 'sendingHoursStart', 8)
+        && isOptStr(data, 'sendingHoursEnd', 8)
+        && (!('rateLimitPerMinute' in data) || (data.rateLimitPerMinute is number && data.rateLimitPerMinute >= 1 && data.rateLimitPerMinute <= 600))
+        && (!('smsUsageCount' in data) || (data.smsUsageCount is number && data.smsUsageCount >= 0))
+        && (!('callMinutesCount' in data) || (data.callMinutesCount is number && data.callMinutesCount >= 0))
+        && (!('aiActionsCount' in data) || (data.aiActionsCount is number && data.aiActionsCount >= 0))
+        && (!('demoSeeded' in data) || data.demoSeeded is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'availability', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'teamName', 'availability', 'title', 'createdAt', 'updatedAt'])
+        && data.uid is string && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role is string && data.role in ['owner', 'admin', 'manager', 'salesperson', 'setter', 'read_only']
+        && data.availability is string && data.availability in ['available', 'on_call', 'away', 'offline']
+        && isOptStr(data, 'teamName', 80)
+        && isOptStr(data, 'title', 80)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidContact(data) {
+      return data.keys().hasAll([
+          'fullName', 'normalizedPhone', 'leadStatus', 'smsConsent', 'voiceConsent',
+          'suppressed', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'fullName', 'normalizedPhone', 'displayPhone', 'email', 'companyOrProperty',
+          'location', 'leadSource', 'pipelineStage', 'leadStatus', 'assignedUid', 'assignedName',
+          'smsConsent', 'voiceConsent', 'suppressed', 'suppressionReason',
+          'leadScore', 'leadTier', 'aiSummary', 'followUpDate', 'dealValue', 'tags',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.normalizedPhone is string && data.normalizedPhone.size() <= 20 && data.normalizedPhone.matches('^\\+?[0-9]{7,15}$')
+        && isOptStr(data, 'displayPhone', 30)
+        && isOptStr(data, 'email', 200)
+        && isOptStr(data, 'companyOrProperty', 200)
+        && isOptStr(data, 'location', 120)
+        && isOptStr(data, 'leadSource', 80)
+        && isOptStr(data, 'pipelineStage', 80)
+        && data.leadStatus is string && data.leadStatus.size() <= 60
+        && isOptStr(data, 'assignedUid', 128)
+        && isOptStr(data, 'assignedName', 120)
+        && data.smsConsent is bool
+        && data.voiceConsent is bool
+        && data.suppressed is bool
+        && isOptStr(data, 'suppressionReason', 160)
+        && (!('leadScore' in data) || (data.leadScore is number && data.leadScore >= 0 && data.leadScore <= 100))
+        && (!('leadTier' in data) || data.leadTier in ['Hot', 'Warm', 'Nurture', 'Low'])
+        && isOptStr(data, 'aiSummary', 1500)
+        && isOptStr(data, 'followUpDate', 40)
+        && (!('dealValue' in data) || (data.dealValue is number && data.dealValue >= 0))
+        && (!('tags' in data) || (data.tags is list && data.tags.size() <= 10 && (data.tags.size() == 0 || data.tags[0] is string)))
+        && data.createdByUid is string && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasAll([
+          'contactId', 'contactName', 'normalizedPhone', 'lastMessage', 'lastChannel',
+          'unreadCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'contactId', 'contactName', 'normalizedPhone', 'lastMessage', 'lastChannel',
+          'lastDirection', 'assignedUid', 'assignedName', 'leadStatus', 'unreadCount',
+          'lastEventId', 'createdAt', 'updatedAt'
+        ])
+        && data.contactId is string && isValidId(data.contactId)
+        && data.contactName is string && data.contactName.size() <= 120
+        && data.normalizedPhone is string && data.normalizedPhone.size() <= 20
+        && data.lastMessage is string && data.lastMessage.size() <= 500
+        && data.lastChannel is string && data.lastChannel in ['sms', 'mms', 'voice_out', 'voice_in', 'note', 'ai', 'appointment', 'system']
+        && (!('lastDirection' in data) || data.lastDirection in ['inbound', 'outbound', 'internal'])
+        && isOptStr(data, 'assignedUid', 128)
+        && isOptStr(data, 'assignedName', 120)
+        && isOptStr(data, 'leadStatus', 60)
+        && data.unreadCount is number && data.unreadCount >= 0
+        && isOptStr(data, 'lastEventId', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTimelineEvent(data) {
+      return data.keys().hasAll(['eventId', 'channel', 'direction', 'body', 'actorUid', 'actorName', 'createdAt'])
+        && data.keys().hasOnly([
+          'eventId', 'channel', 'direction', 'body', 'actorUid', 'actorName',
+          'durationSec', 'disposition', 'classification', 'mediaUrl', 'recordingUrl', 'transcript', 'createdAt'
+        ])
+        && data.eventId is string && isValidId(data.eventId)
+        && data.channel is string && data.channel in ['sms', 'mms', 'voice_out', 'voice_in', 'note', 'ai', 'appointment', 'system']
+        && data.direction is string && data.direction in ['inbound', 'outbound', 'internal']
+        && data.body is string && data.body.size() <= 4000
+        && data.actorUid is string && data.actorUid.size() <= 128
+        && data.actorName is string && data.actorName.size() <= 120
+        && (!('durationSec' in data) || (data.durationSec is number && data.durationSec >= 0))
+        && isOptStr(data, 'disposition', 60)
+        && isOptStr(data, 'classification', 80)
+        && isOptStr(data, 'mediaUrl', 500)
+        && isOptStr(data, 'recordingUrl', 500)
+        && isOptStr(data, 'transcript', 6000)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCampaign(data) {
+      return data.keys().hasAll(['name', 'senderNumber', 'templateBody', 'status', 'recipientCount', 'sentCount', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'name', 'senderNumber', 'templateBody', 'status', 'targetFilter',
+          'recipientCount', 'sentCount', 'deliveredCount', 'replyCount', 'optOutCount',
+          'scheduledFor', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && data.senderNumber is string && data.senderNumber.size() <= 30
+        && data.templateBody is string && data.templateBody.size() >= 1 && data.templateBody.size() <= 1600
+        && data.status is string && data.status in ['draft', 'scheduled', 'sending', 'paused', 'completed']
+        && isOptStr(data, 'targetFilter', 300)
+        && data.recipientCount is number && data.recipientCount >= 0
+        && data.sentCount is number && data.sentCount >= 0
+        && (!('deliveredCount' in data) || data.deliveredCount is number)
+        && (!('replyCount' in data) || data.replyCount is number)
+        && (!('optOutCount' in data) || data.optOutCount is number)
+        && isOptStr(data, 'scheduledFor', 40)
+        && data.createdByUid is string && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll(['contactId', 'contactName', 'title', 'scheduledAt', 'assignedUid', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['contactId', 'contactName', 'title', 'scheduledAt', 'assignedUid', 'assignedName', 'location', 'status', 'notes', 'createdAt', 'updatedAt'])
+        && data.contactId is string && isValidId(data.contactId)
+        && data.contactName is string && data.contactName.size() <= 120
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.scheduledAt is string && data.scheduledAt.size() <= 40
+        && data.assignedUid is string && isValidId(data.assignedUid)
+        && isOptStr(data, 'assignedName', 120)
+        && isOptStr(data, 'location', 200)
+        && data.status is string && data.status in ['scheduled', 'confirmed', 'completed', 'cancelled', 'no_show']
+        && isOptStr(data, 'notes', 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll(['title', 'priority', 'status', 'assignedUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['contactId', 'contactName', 'title', 'dueAt', 'priority', 'status', 'assignedUid', 'source', 'createdAt', 'updatedAt'])
+        && isOptStr(data, 'contactId', 128)
+        && isOptStr(data, 'contactName', 120)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && isOptStr(data, 'dueAt', 40)
+        && data.priority is string && data.priority in ['High', 'Medium', 'Low']
+        && data.status is string && data.status in ['open', 'completed']
+        && data.assignedUid is string && isValidId(data.assignedUid)
+        && isOptStr(data, 'source', 80)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAutomation(data) {
+      return data.keys().hasAll(['name', 'trigger', 'action', 'enabled', 'runCount', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'trigger', 'condition', 'action', 'enabled', 'runCount', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && data.trigger is string && data.trigger.size() <= 100
+        && isOptStr(data, 'condition', 200)
+        && data.action is string && data.action.size() <= 200
+        && data.enabled is bool
+        && data.runCount is number && data.runCount >= 0
+        && data.createdByUid is string && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSuppression(data) {
+      return data.keys().hasAll(['normalizedPhone', 'channel', 'reason', 'source', 'createdByUid', 'createdAt'])
+        && data.keys().hasOnly(['normalizedPhone', 'channel', 'reason', 'source', 'createdByUid', 'createdAt'])
+        && data.normalizedPhone is string && data.normalizedPhone.size() <= 20
+        && data.channel is string && data.channel in ['all', 'sms', 'voice']
+        && data.reason is string && data.reason.size() <= 200
+        && data.source is string && data.source.size() <= 80
+        && data.createdByUid is string && isValidId(data.createdByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCallAttempt(data) {
+      return data.keys().hasAll(['sessionId', 'contactId', 'contactName', 'lineSlot', 'mode', 'state', 'agentUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'sessionId', 'contactId', 'contactName', 'normalizedPhone', 'lineSlot', 'mode',
+          'state', 'disposition', 'durationSec', 'agentUid', 'agentName', 'callerIdNumber',
+          'createdAt', 'updatedAt'
+        ])
+        && data.sessionId is string && isValidId(data.sessionId)
+        && data.contactId is string && isValidId(data.contactId)
+        && data.contactName is string && data.contactName.size() <= 120
+        && isOptStr(data, 'normalizedPhone', 20)
+        && data.lineSlot is number && data.lineSlot >= 1 && data.lineSlot <= 3
+        && data.mode is string && data.mode in ['manual', 'single', 'three_line']
+        && data.state is string && data.state in ['queued', 'ringing', 'answered', 'connected', 'cancelled', 'no_answer', 'voicemail', 'completed']
+        && isOptStr(data, 'disposition', 60)
+        && (!('durationSec' in data) || data.durationSec is number)
+        && data.agentUid is string && isValidId(data.agentUid)
+        && isOptStr(data, 'agentName', 120)
+        && isOptStr(data, 'callerIdNumber', 30)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPhoneNumber(data) {
+      return data.keys().hasAll(['displayNumber', 'normalizedNumber', 'label', 'provider', 'smsRegistered', 'voiceEnabled', 'createdAt'])
+        && data.keys().hasOnly(['displayNumber', 'normalizedNumber', 'label', 'provider', 'smsRegistered', 'voiceEnabled', 'createdAt'])
+        && data.displayNumber is string && data.displayNumber.size() <= 30
+        && data.normalizedNumber is string && data.normalizedNumber.size() <= 20
+        && data.label is string && data.label.size() <= 80
+        && data.provider is string && data.provider in ['Simulator', 'Telnyx', 'Twilio']
+        && data.smsRegistered is bool
+        && data.voiceEnabled is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['action', 'details', 'actorUid', 'actorName', 'createdAt'])
+        && data.keys().hasOnly(['action', 'details', 'actorUid', 'actorName', 'createdAt'])
+        && data.action is string && data.action.size() <= 120
+        && data.details is string && data.details.size() <= 500
+        && data.actorUid is string && isValidId(data.actorUid)
+        && data.actorName is string && data.actorName.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTemplate(data) {
+      return data.keys().hasAll(['name', 'channel', 'category', 'body', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'channel', 'category', 'body', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.channel is string && data.channel in ['sms', 'call_script', 'both']
+        && data.category is string && data.category.size() <= 60
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 2000
+        && data.createdByUid is string && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Users (PII isolated to owner or verified Super Admin)
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isSignedIn() && request.auth.uid == uid || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isVerified() && isValidId(uid) && request.auth.uid == uid
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(uid) && request.auth.uid == uid
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'activeTenantId', 'tenantIds', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Tenants
+    match /tenants/{tenantId} {
+      allow get: if isValidId(tenantId) && isTenantMember(tenantId);
+      allow list: if isSuperAdmin();
+      allow create: if isVerified() && isValidId(tenantId)
+        && isValidTenant(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(tenantId) && isValidTenant(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin() ||
+          (isTenantAdmin(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'industry', 'timezone', 'primaryColor', 'sendingHoursStart',
+            'sendingHoursEnd', 'rateLimitPerMinute', 'smsUsageCount', 'callMinutesCount',
+            'aiActionsCount', 'demoSeeded', 'updatedAt'
+          ])) ||
+          (isTenantMember(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'smsUsageCount', 'callMinutesCount', 'aiActionsCount', 'updatedAt'
+          ]))
+        );
+      allow delete: if isSuperAdmin() && isValidId(tenantId);
+
+      // Members RBAC source of truth
+      match /members/{uid} {
+        allow get: if isValidId(tenantId) && isValidId(uid) && isTenantMember(tenantId);
+        allow list: if isTenantMember(tenantId);
+        allow create: if isVerified() && isValidId(tenantId) && isValidId(uid)
+          && isValidMember(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            (uid == request.auth.uid && incoming().role == 'owner'
+              && getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid) ||
+            isTenantAdmin(tenantId)
+          );
+        allow update: if isVerified() && isValidId(tenantId) && isValidId(uid)
+          && isValidMember(incoming())
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isTenantAdmin(tenantId) ||
+            (uid == request.auth.uid && incoming().role == existing().role
+              && incoming().diff(existing()).affectedKeys().hasOnly(['availability', 'displayName', 'updatedAt']))
+          );
+        allow delete: if isVerified() && isValidId(tenantId) && isValidId(uid) && isTenantAdmin(tenantId) && uid != request.auth.uid;
+      }
+
+      // Phone numbers
+      match /phoneNumbers/{numberId} {
+        allow get: if isValidId(tenantId) && isValidId(numberId) && isTenantMember(tenantId);
+        allow list: if isTenantMember(tenantId);
+        allow create: if isVerified() && isValidId(tenantId) && isValidId(numberId)
+          && isValidPhoneNumber(incoming())
+          && incoming().createdAt == request.time
+          && (
+            isTenantAdmin(tenantId) ||
+            getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid
+          );
+        allow update: if isVerified() && isValidId(tenantId) && isValidId(numberId)
+          && isValidPhoneNumber(incoming())
+          && isTenantAdmin(tenantId)
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'provider', 'smsRegistered', 'voiceEnabled']);
+        allow delete: if isVerified() && isValidId(tenantId) && isValidId(numberId) && isTenantAdmin(tenantId);
+      }
+
+      // Contacts
+      match /contacts/{contactId} {
+        allow get: if isValidId(tenantId) && isValidId(contactId) && isTenantMember(tenantId);
+        allow list: if isTenantMember(tenantId);
+        allow create: if isVerified() && isValidId(tenantId) && isValidId(contactId)
+          && isTenantMember(tenantId)
+          && isValidContact(incoming())
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(tenantId) && isValidId(contactId)
+          && isTenantMember(tenantId)
+          && isValidContact(incoming())
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isTenantManager(tenantId) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'email', 'companyOrProperty', 'location', 'leadSource',
+              'pipelineStage', 'leadStatus', 'assignedUid', 'assignedName',
+              'smsConsent', 'voiceConsent', 'suppressed', 'suppressionReason',
+              'leadScore', 'leadTier', 'aiSummary', 'followUpDate', 'dealValue', 'tags', 'updatedAt'
+            ])
+          );
+        allow delete: if isVerified() && isValidId(tenantId) && isValidId(contactId) && isTenantAdmin(tenantId);
+      }
+
+      // Unified conversations & chronological timeline
+      match /conversations/{conversationId} {
+        allow get: if isValidId(tenantId) && isValidId(conversationId) && isTenantMember(tenantId);
+        allow list: if isTenantMember(tenantId);
+        allow create: if isVerified() && isValidId(tenantId) && isValidId(conversationId)
+          && isTenantMember(tenantId)
+          && isValidConversation(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(tenantId) && isValidId(conversationId)
+          && isTenantMember(tenantId)
+          && isValidConversation(incoming())
+          && incoming().contactId == existing().contactId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'lastMessage', 'lastChannel', 'lastDirection', 'assignedUid',
+            'assignedName', 'leadStatus', 'unreadCount', 'lastEventId', 'updatedAt'
+          ]);
+        allow delete: if isVerified() && isValidId(tenantId) && isValidId(conversationId) && isTenantAdmin(tenantId);
+
+        match /timeline/{eventId} {
+          allow get: if isValidId(tenantId) && isValidId(conversationId) && isValidId(eventId) && isTenantMember(tenantId);
+          allow list: if isTenantMember(tenantId);
+          allow create: if isVerified() && isValidId(tenantId) && isValidId(conversationId) && isValidId(eventId)
+            && isTenantMember(tenantId)
+            && isValidTimelineEvent(incoming())
+            && incoming().eventId == eventId
+            && incoming().createdAt == request.time;
+          allow update, delete: if false;
+        }
+      }
+
+      // Call attempts
+      match /callAttempts/{attemptId} {
+        allow get: if isValidId(tenantId) && isValidId(attemptId) && isTenantMember(tenantId);
+        allow list: if isTenantMember(tenantId);
+        allow create: if isVerified() && isValidId(tenantId) && isValidId(attemptId)
+          && isTenantMember(tenantId)
+          && isValidCallAttempt(incoming())
+          && incoming().agentUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(tenantId) && isValidId(attemptId)
+          && isTenantMember(tenantId)
+          && isValidCallAttempt(incoming())
+          && incoming().agentUid == existing().agentUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['state', 'disposition', 'durationSec', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      // Campaigns
+      match /campaigns/{campaignId} {
+        allow get: if isValidId(tenantId) && isValidId(campaignId) && isTenantMember(tenantId);
+        allow list: if isTenantMember(tenantId);
+        allow create: if isVerified() && isValidId(tenantId) && isValidId(campaignId)
+          && isTenantMember(tenantId)
+          && isValidCampaign(incoming())
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(tenantId) && isValidId(campaignId)
+          && isTenantMember(tenantId)
+          && isValidCampaign(incoming())
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'templateBody', 'status', 'targetFilter', 'recipientCount',
+            'sentCount', 'deliveredCount', 'replyCount', 'optOutCount', 'scheduledFor', 'updatedAt'
+          ]);
+        allow delete: if isVerified() && isValidId(tenantId) && isValidId(campaignId) && isTenantManager(tenantId);
+      }
+
+      // Appointments
+      match /appointments/{appointmentId} {
+        allow get: if isValidId(tenantId) && isValidId(appointmentId) && isTenantMember(tenantId);
+        allow list: if isTenantMember(tenantId);
+        allow create: if isVerified() && isValidId(tenantId) && isValidId(appointmentId)
+          && isTenantMember(tenantId)
+          && isValidAppointment(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(tenantId) && isValidId(appointmentId)
+          && isTenantMember(tenantId)
+          && isValidAppointment(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'scheduledAt', 'assignedUid', 'assignedName', 'location', 'status', 'notes', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(tenantId) && isValidId(appointmentId) && isTenantManager(tenantId);
+      }
+
+      // Follow-up tasks
+      match /tasks/{taskId} {
+        allow get: if isValidId(tenantId) && isValidId(taskId) && isTenantMember(tenantId);
+        allow list: if isTenantMember(tenantId);
+        allow create: if isVerified() && isValidId(tenantId) && isValidId(taskId)
+          && isTenantMember(tenantId)
+          && isValidTask(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(tenantId) && isValidId(taskId)
+          && isTenantMember(tenantId)
+          && isValidTask(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'dueAt', 'priority', 'status', 'assignedUid', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(tenantId) && isValidId(taskId) && isTenantManager(tenantId);
+      }
+
+      // Automations
+      match /automations/{ruleId} {
+        allow get: if isValidId(tenantId) && isValidId(ruleId) && isTenantMember(tenantId);
+        allow list: if isTenantMember(tenantId);
+        allow create: if isVerified() && isValidId(tenantId) && isValidId(ruleId)
+          && isTenantMember(tenantId)
+          && isValidAutomation(incoming())
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(tenantId) && isValidId(ruleId)
+          && isTenantMember(tenantId)
+          && isValidAutomation(incoming())
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'trigger', 'condition', 'action', 'enabled', 'runCount', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(tenantId) && isValidId(ruleId) && isTenantAdmin(tenantId);
+      }
+
+      // Suppression / DNC registry
+      match /suppression/{phoneKey} {
+        allow get: if isValidId(tenantId) && isValidId(phoneKey) && isTenantMember(tenantId);
+        allow list: if isTenantMember(tenantId);
+        allow create: if isVerified() && isValidId(tenantId) && isValidId(phoneKey)
+          && isTenantMember(tenantId)
+          && isValidSuppression(incoming())
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(tenantId) && isValidId(phoneKey) && isTenantAdmin(tenantId);
+      }
+
+      // Append-only audit logs
+      match /auditLogs/{logId} {
+        allow get: if isValidId(tenantId) && isValidId(logId) && isTenantMember(tenantId);
+        allow list: if isTenantMember(tenantId);
+        allow create: if isVerified() && isValidId(tenantId) && isValidId(logId)
+          && isValidAuditLog(incoming())
+          && incoming().createdAt == request.time
+          && (
+            isTenantMember(tenantId) ||
+            getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid
+          );
+        allow update, delete: if false;
+      }
+
+      // Reusable SMS & Call Script Templates
+      match /templates/{templateId} {
+        allow get: if isValidId(tenantId) && isValidId(templateId) && isTenantMember(tenantId);
+        allow list: if isTenantMember(tenantId);
+        allow create: if isVerified() && isValidId(tenantId) && isValidId(templateId)
+          && isTenantMember(tenantId)
+          && isValidTemplate(incoming())
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(tenantId) && isValidId(templateId)
+          && isTenantMember(tenantId)
+          && isValidTemplate(incoming())
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'channel', 'category', 'body', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(tenantId) && isValidId(templateId)
+          && isTenantMember(tenantId)
+          && (existing().createdByUid == request.auth.uid || isTenantManager(tenantId));
+      }
+    }
+  }
+}

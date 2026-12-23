@@ -1,6 +1,6 @@
 {
-  "name": "",
-  "description": "",
-  "requestFramePermissions": [],
+  "name": "OmniReach",
+  "description": "Unified multi-tenant CRM communications platform combining synchronized SMS/MMS, cloud calling, a three-line power dialer, campaigns, pipelines, automations, and AI communication intelligence.",
+  "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
